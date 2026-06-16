@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TrustMRR — local mirror</title>
+<style>
+  :root { --bg:#0b0d10; --panel:#14181d; --line:#262c34; --txt:#e6e9ee; --mut:#8a93a0; --acc:#5b9dff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.45 -apple-system,Segoe UI,Roboto,sans-serif; }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .stats { color:var(--mut); font-size:12px; }
+  .filters { display:flex; flex-wrap:wrap; gap:10px; padding:14px 20px; border-bottom:1px solid var(--line); align-items:end; }
+  .f { display:flex; flex-direction:column; gap:3px; }
+  .f label { font-size:11px; color:var(--mut); text-transform:uppercase; letter-spacing:.04em; }
+  input, select { background:var(--panel); border:1px solid var(--line); color:var(--txt); border-radius:6px; padding:6px 8px; font:inherit; }
+  input[type=number] { width:96px; } input[type=text]{ width:180px; }
+  button { background:var(--acc); color:#06101f; border:0; border-radius:6px; padding:7px 14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--mut); border:1px solid var(--line); font-weight:400; }
+  .chk { display:flex; gap:6px; align-items:center; padding-bottom:7px; }
+  table { width:100%; border-collapse:collapse; }
+  th,td { padding:8px 12px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { position:sticky; top:0; background:var(--bg); cursor:pointer; user-select:none; font-size:12px; color:var(--mut); }
+  th.sorted { color:var(--acc); }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  tr:hover td { background:#10151b; }
+  a { color:var(--acc); text-decoration:none; } a:hover{ text-decoration:underline; }
+  .tag { background:#1d2530; color:var(--mut); border-radius:4px; padding:1px 6px; font-size:11px; }
+  .sale { color:#48d597; font-size:11px; font-weight:600; }
+  .est { color:#d5a548; font-size:10px; }
+  .bar { display:flex; justify-content:space-between; align-items:center; padding:10px 20px; color:var(--mut); font-size:12px; }
+  .wrap { overflow:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TrustMRR <span style="color:var(--mut);font-weight:400">local mirror</span></h1>
+  <span class="stats" id="stats">loading…</span>
+</header>
+
+<div class="filters">
+  <div class="f"><label>search name</label><input type="text" id="q" placeholder="name…"></div>
+  <div class="f"><label>category</label><select id="category"><option value="">all</option></select></div>
+  <div class="f"><label>provider</label><select id="provider"><option value="">all</option></select></div>
+  <div class="f"><label>min MRR $</label><input type="number" id="minMrr"></div>
+  <div class="f"><label>max MRR $</label><input type="number" id="maxMrr"></div>
+  <div class="f"><label>max multiple</label><input type="number" id="maxMultiple" step="0.1"></div>
+  <div class="f"><label>min growth %</label><input type="number" id="minGrowth"></div>
+  <div class="f"><label>min DR</label><input type="number" id="minDr"></div>
+  <div class="f"><label>founded ≥</label><input type="number" id="foundedAfter" placeholder="2023"></div>
+  <div class="chk"><input type="checkbox" id="forSale"><label for="forSale" style="text-transform:none">for sale only</label></div>
+  <button id="apply">Apply</button>
+  <button class="ghost" id="reset">Reset</button>
+</div>
+
+<div class="wrap"><table>
+  <thead><tr id="head"></tr></thead>
+  <tbody id="rows"></tbody>
+</table></div>
+<div class="bar"><span id="count"></span><span><button class="ghost" id="prev">‹ prev</button> <span id="page"></span> <button class="ghost" id="next">next ›</button></span></div>
+
+<script>
+const COLS = [
+  { key:"name", label:"Name", num:false },
+  { key:"category", label:"Category", num:false },
+  { key:"country", label:"Country", num:false },
+  { key:"mrr_cents", label:"MRR", num:true, money:true },
+  { key:"asking_price_cents", label:"Price", num:true, money:true },
+  { key:"multiple", label:"Mult.", num:true, suffix:"x" },
+  { key:"mom_growth", label:"Growth", num:true, suffix:"%" },
+  { key:"domain_rating", label:"DR", num:true },
+  { key:"visitors_30d", label:"Visitors", num:true },
+  { key:"founded_year", label:"Founded", num:true },
+];
+let sort = "mrr_cents", dir = "desc", offset = 0;
+const LIMIT = 100;
+const $ = (id) => document.getElementById(id);
+
+function money(c){ if(c==null) return "—"; const n=c/100;
+  if(n>=1e6) return "$"+(n/1e6).toFixed(2)+"M";
+  if(n>=1e3) return "$"+(n/1e3).toFixed(1)+"k";
+  return "$"+n.toLocaleString(); }
+
+function fmt(col,v,row){
+  if(v==null||v==="") return '<span style="color:var(--mut)">—</span>';
+  if(col.money){ let s=money(v); if(col.key==="mrr_cents"&&row.mrr_estimated) s+=' <span class="est" title="estimated from monthly revenue">~</span>'; return s; }
+  if(col.key==="name"){ let s=`<a href="https://trustmrr.com/startup/${row.slug}" target="_blank">${v}</a>`; if(row.is_for_sale) s+=' <span class="sale">FOR SALE</span>'; return s; }
+  if(col.suffix) return (col.suffix==="%"?(v>0?"+":""):"")+v+col.suffix;
+  return v;
+}
+
+function buildHead(){
+  $("head").innerHTML = COLS.map(c=>{
+    const on = c.key===sort;
+    return `<th data-k="${c.key}" class="${c.num?'num':''} ${on?'sorted':''}">${c.label}${on?(dir==="desc"?" ↓":" ↑"):""}</th>`;
+  }).join("");
+  document.querySelectorAll("#head th").forEach(th=>th.onclick=()=>{
+    const k=th.dataset.k;
+    if(k===sort) dir=dir==="desc"?"asc":"desc"; else { sort=k; dir="desc"; }
+    offset=0; load();
+  });
+}
+
+function params(){
+  const p = new URLSearchParams({ sort, dir, limit:LIMIT, offset });
+  for(const id of ["q","category","provider","minMrr","maxMrr","maxMultiple","minGrowth","minDr","foundedAfter"]){
+    const v=$(id).value.trim(); if(v) p.set(id,v);
+  }
+  if($("forSale").checked) p.set("forSale","true");
+  return p;
+}
+
+async function load(){
+  buildHead();
+  const res = await fetch("/api/startups?"+params());
+  const data = await res.json();
+  $("rows").innerHTML = data.rows.map(r=>"<tr>"+COLS.map(c=>`<td class="${c.num?'num':''}">${fmt(c,r[c.key],r)}</td>`).join("")+"</tr>").join("");
+  $("count").textContent = `${data.total.toLocaleString()} matches`;
+  $("page").textContent = `${Math.floor(offset/LIMIT)+1} / ${Math.max(1,Math.ceil(data.total/LIMIT))}`;
+  $("prev").disabled = offset===0; $("next").disabled = offset+LIMIT>=data.total;
+}
+
+async function init(){
+  const s = await (await fetch("/api/stats")).json();
+  $("stats").textContent = `${s.total.toLocaleString()} startups · ${s.with_detail.toLocaleString()} detailed · ${s.for_sale} for sale · ${s.with_mrr.toLocaleString()} with MRR`;
+  const cats = await (await fetch("/api/categories")).json();
+  $("category").innerHTML = '<option value="">all</option>'+cats.map(c=>`<option value="${c.category}">${c.category} (${c.n})</option>`).join("");
+  // providers are small/known; derive lazily by a quick distinct call via categories-style endpoint not needed — hardcode common
+  $("provider").innerHTML = '<option value="">all</option>'+["Stripe","Paddle","LemonSqueezy","Polar","RevenueCat","Creem","Superwall"].map(p=>`<option>${p}</option>`).join("");
+  $("apply").onclick = ()=>{ offset=0; load(); };
+  $("reset").onclick = ()=>{ document.querySelectorAll(".filters input").forEach(i=> i.type==="checkbox"?i.checked=false:i.value=""); $("category").value=""; $("provider").value=""; offset=0; load(); };
+  $("prev").onclick = ()=>{ offset=Math.max(0,offset-LIMIT); load(); };
+  $("next").onclick = ()=>{ offset+=LIMIT; load(); };
+  $("q").addEventListener("keydown",e=>{ if(e.key==="Enter"){offset=0;load();} });
+  load();
+}
+init();
+</script>
+</body>
+</html>

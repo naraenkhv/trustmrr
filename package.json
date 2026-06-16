@@ -1,0 +1,18 @@
+{
+  "name": "trustmrr-local",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "schema": "node -e \"console.log('run: psql -h localhost -p 5433 -U postgres -d trustmrr -f db/schema.sql')\"",
+    "seed": "node scraper/crawl.mjs --homepage",
+    "crawl": "node scraper/crawl.mjs --full",
+    "serve": "node server/index.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "fastify": "^5.2.0",
+    "@fastify/static": "^8.0.0",
+    "pg": "^8.13.0"
+  }
+}
